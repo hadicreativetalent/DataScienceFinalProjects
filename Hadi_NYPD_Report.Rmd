@@ -1,0 +1,75 @@
+```{r}
+
+# NYPD Shooting Incident Data Report
+# Hadi Alhamdani
+# 2025-12-09
+
+
+# Load libraries
+library(tidyverse)
+library(lubridate)
+library(broom)
+library(ggplot2)
+
+# Load NYC shooting data from open source
+nypd <- read_csv("https://data.cityofnewyork.us/api/views/833y-fsy8/rows.csv?accessType=DOWNLOAD")
+
+
+# Data Cleaning
+# Cleaning and filtering out obvious errors like missing ages or outliers
+nypd_clean <- nypd |>
+  mutate(
+    date = mdy(OCCUR_DATE),                     # proper date format
+    fatal = ifelse(STATISTICAL_MURDER_FLAG, 1, 0),  # 1 if fatal
+    age = as.numeric(str_extract(VIC_AGE_GROUP, "^\\d+")), # extract numeric age
+    BORO = factor(BORO)                          # borough as factor
+  ) |>
+  drop_na(age, BORO) |>
+  filter(age > 0, age <= 100)                   # remove outliers
+
+# Quick summary check
+summary(nypd_clean$age)
+
+
+# Exploratory Analysis: Shootings by Borough
+nypd_clean |>
+  count(BORO) |>
+  ggplot(aes(reorder(BORO, n), n)) +
+  geom_col(fill="orange") +
+  coord_flip() +
+  labs(title="Shootings by Borough",
+       x="Borough", y="Number of Incidents") +
+  theme_minimal()
+
+
+# Research Question:
+# Does victim age affect the probability of a fatal shooting differently across boroughs?
+
+# Interaction Model: fatal ~ age * BORO
+interaction_model <- glm(fatal ~ age * BORO, data = nypd_clean, family = "binomial")
+tidy(interaction_model)
+
+# Predict probabilities across age range for each borough
+age_seq <- seq(10, 90, by=1)
+pred_df <- expand.grid(age = age_seq, BORO = levels(nypd_clean$BORO))
+pred_df$pred <- predict(interaction_model, newdata = pred_df, type="response")
+
+
+# Plot: Predicted Fatal Probability vs Age by Borough
+pred_df |>
+  ggplot(aes(x=age, y=pred, color=BORO)) +
+  geom_line(size=1.2) +
+  labs(title="Predicted Probability of Fatal Shooting by Age and Borough",
+       x="Victim Age", y="Predicted Probability", color="Borough") +
+  theme_minimal()
+
+
+# Reflections on the Data
+# Key takeaways and insights:
+
+# Most shootings happen in Bronx and Brooklyn with Manhattan and Staten Island lower.
+# Older victims generally have a higher chance of fatal outcomes but it varies slightly by borough.
+# Some ages were missing or misreported so filtering was necessary.
+# This analysis combines visualization and modeling to explore patterns in the data.
+# Bias: focusing only on age and borough ignores other factors like race or gender or social context.
+# Limitations: police reports may not capture every incident so findings are indicative.
